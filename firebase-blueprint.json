@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "Note": {
+      "title": "Note",
+      "description": "A user-owned note in AI Note with optional AI summary metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the note owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the note.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "description": "Markdown body text of the note.",
+          "maxLength": 60000
+        },
+        "color": {
+          "type": "string",
+          "description": "Visual accent theme for the note card.",
+          "enum": ["indigo", "sky", "emerald", "amber", "rose", "violet", "slate"]
+        },
+        "category": {
+          "type": "string",
+          "description": "Optional category label.",
+          "maxLength": 40
+        },
+        "sourceType": {
+          "type": "string",
+          "description": "How the note was created.",
+          "enum": ["text", "voice", "pdf"]
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the note is pinned to the top."
+        },
+        "summaryOverview": {
+          "type": "string",
+          "description": "AI-generated executive summary overview.",
+          "maxLength": 4000
+        },
+        "summaryKeyPoints": {
+          "type": "array",
+          "description": "Up to 12 concise summary bullet points."
+        },
+        "summaryActionItems": {
+          "type": "array",
+          "description": "Up to 10 concrete follow-up action items."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the note was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the note was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "content",
+        "color",
+        "category",
+        "sourceType",
+        "pinned",
+        "summaryOverview",
+        "summaryKeyPoints",
+        "summaryActionItems",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyArtifact": {
+      "title": "StudyArtifact",
+      "description": "Generated quiz, flashcards, mind map, or translation linked to a note.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "noteId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["quiz", "flashcards", "mindmap", "translation"]
+        },
+        "payload": {
+          "type": "object",
+          "description": "Structured native map containing the study output."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "noteId", "type", "payload", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single turn in AI Note's persistent AI chat history.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "noteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "noteId", "role", "content", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "Personal notes owned by the authenticated user."
+    },
+    "/users/{userId}/study/{studyId}": {
+      "schema": { "$ref": "#/entities/StudyArtifact" },
+      "description": "AI-generated quizzes, flashcards, mind maps, and translations owned by the user."
+    },
+    "/users/{userId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "AI chat conversation history owned by the user."
+    }
+  }
+}

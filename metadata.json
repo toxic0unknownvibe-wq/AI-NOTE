@@ -1,0 +1,6 @@
+{
+  "name": "AI Note",
+  "description": "Smart notes studio with Gemini AI summarization, voice notes, PDF summaries, AI chat, quizzes, flashcards, mind maps, and English/Tamil translation.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

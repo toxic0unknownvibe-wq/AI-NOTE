@@ -1,0 +1,176 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 1000));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidNote(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'content', 'color', 'category', 'sourceType',
+          'pinned', 'summaryOverview', 'summaryKeyPoints', 'summaryActionItems',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'content', 'color', 'category', 'sourceType',
+          'pinned', 'summaryOverview', 'summaryKeyPoints', 'summaryActionItems',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && isStringBounded(data.title, 1, 200)
+        && isStringBounded(data.content, 0, 60000)
+        && data.color in ['indigo', 'sky', 'emerald', 'amber', 'rose', 'violet', 'slate']
+        && isStringBounded(data.category, 0, 40)
+        && data.sourceType in ['text', 'voice', 'pdf']
+        && data.pinned is bool
+        && isStringBounded(data.summaryOverview, 0, 4000)
+        && isValidStringList(data.summaryKeyPoints, 12)
+        && isValidStringList(data.summaryActionItems, 10)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyArtifact(data, userId) {
+      return data.keys().hasAll(['ownerId', 'noteId', 'type', 'payload', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'noteId', 'type', 'payload', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && isValidId(data.noteId)
+        && data.type in ['quiz', 'flashcards', 'mindmap', 'translation']
+        && data.payload is map && data.payload.size() <= 10
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.keys().hasAll(['ownerId', 'noteId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'noteId', 'role', 'content', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && isStringBounded(data.noteId, 0, 128)
+        && data.role in ['user', 'assistant']
+        && isStringBounded(data.content, 1, 20000)
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection: Notes ---
+    match /users/{userId}/notes/{noteId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(noteId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(noteId)
+        && isValidNote(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(noteId)
+        && isValidNote(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Edit note details & body
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'color', 'category', 'sourceType', 'pinned', 'updatedAt'])
+          // Action: Save AI summary
+          || incoming().diff(existing()).affectedKeys().hasOnly(['summaryOverview', 'summaryKeyPoints', 'summaryActionItems', 'updatedAt'])
+          // Action: Toggle pin
+          || incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(noteId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection: Study Artifacts (Quiz, Flashcards, Mind Map, Translation) ---
+    match /users/{userId}/study/{studyId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(studyId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(studyId)
+        && isValidStudyArtifact(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(userId)/notes/$(incoming().noteId));
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(studyId)
+        && isValidStudyArtifact(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().noteId == existing().noteId
+        && incoming().type == existing().type
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt']);
+
+      allow delete: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(studyId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection: Chat Messages ---
+    match /users/{userId}/chatMessages/{messageId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(messageId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(messageId)
+        && isValidChatMessage(incoming(), userId)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(messageId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}
